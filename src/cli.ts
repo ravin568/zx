@@ -128,7 +128,13 @@ export async function main(): Promise<void> {
   await runScript(script, scriptPath, tempPath)
 }
 
-const rmrf = (p: string) => p && fs.rmSync(p, { force: true, recursive: true })
+const rmrf = (p: string) => {
+  if (!p) return
+
+  lstat(p)?.isSymbolicLink()
+    ? fs.unlinkSync(p)
+    : fs.rmSync(p, { force: true, recursive: true })
+}
 async function runScript(
   script: string,
   scriptPath: string,
@@ -169,11 +175,25 @@ function linkNodeModules(cwd: string, external: string): string {
     path.basename(external) === nm
       ? path.resolve(external)
       : path.resolve(external, nm)
+  const aliasStat = lstat(alias)
+  const targetStat = lstat(target)
 
-  if (fs.existsSync(alias) || !fs.existsSync(target)) return ''
+  if (!targetStat?.isDirectory())
+    throw new Fail(
+      `Can't link node_modules: ${target} doesn't exist or is not a directory`
+    )
+  if (aliasStat?.isDirectory() && alias !== target)
+    throw new Fail(`Can't link node_modules: ${alias} already exists`)
+  if (aliasStat) return ''
 
   fs.symlinkSync(target, alias, 'junction')
-  return target
+  return alias
+}
+
+function lstat(p: string) {
+  try {
+    return fs.lstatSync(p)
+  } catch {}
 }
 
 async function readScript() {
